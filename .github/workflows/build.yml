@@ -1,0 +1,120 @@
+name: Build KOMA (Windows / Android / iOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows x64 (Portable)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate Windows runner
+        run: flutter create --platforms=windows --org com.koma.player --project-name koma_player .
+      - name: Fetch dependencies & build
+        run: |
+          flutter pub get
+          flutter build windows --release
+      - name: Package zero-pollution portable build
+        shell: pwsh
+        run: |
+          $outDir = "build/windows/x64/runner/Release"
+          New-Item -ItemType File -Path "$outDir/portable" -Force | Out-Null
+          Compress-Archive -Path "$outDir/*" -DestinationPath "KOMA-Windows-x64-Portable.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KOMA-Windows-x64-Portable
+          path: KOMA-Windows-x64-Portable.zip
+
+  build-android:
+    name: Android (arm64-v8a APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate Android runner & configure permissions
+        run: |
+          flutter create --platforms=android --org com.koma.player --project-name koma_player .
+          python3 - << 'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          xml = manifest.read_text(encoding="utf-8")
+          perms = (
+              '    <uses-permission android:name="android.permission.INTERNET"/>\n'
+              '    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>\n'
+              '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>\n'
+          )
+          if "android.permission.INTERNET" not in xml:
+              xml = xml.replace("<application", perms + "    <application", 1)
+          if "usesCleartextTraffic" not in xml:
+              xml = xml.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          manifest.write_text(xml, encoding="utf-8")
+          PY
+      - name: Fetch dependencies & build APK
+        run: |
+          flutter pub get
+          flutter build apk --release --split-per-abi
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk KOMA-Android-arm64.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KOMA-Android-arm64
+          path: KOMA-Android-arm64.apk
+
+  build-ios:
+    name: iOS (Unsigned IPA)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate iOS runner & configure Info.plist
+        run: |
+          flutter create --platforms=ios --org com.koma.player --project-name koma_player .
+          /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" ios/Runner/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" ios/Runner/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" ios/Runner/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" ios/Runner/Info.plist || true
+      - name: Fetch dependencies & build unsigned IPA
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign
+          mkdir -p Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/
+          zip -r KOMA-iOS-Unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KOMA-iOS-Unsigned
+          path: KOMA-iOS-Unsigned.ipa
+
+  release:
+    name: Publish GitHub Release
+    needs: [ build-windows, build-android, build-ios ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
