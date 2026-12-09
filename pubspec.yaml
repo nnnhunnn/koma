@@ -1,0 +1,40 @@
+name: koma_player
+description: >-
+  KOMA (間・駒) — A cross-platform local & cloud media player for Windows, iOS,
+  and Android. Guided by Bauhaus functionalism, Japanese Zen minimalism, and
+  classical typographic craft.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+  flutter: '>=3.22.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Core playback engine (libmpv via media_kit — isolated behind PlayerEngine)
+  media_kit: ^1.1.11
+  media_kit_video: ^1.2.5
+  media_kit_libs_video: ^1.0.5
+  # Local SQLite database (zero codegen friction, works on Win / iOS / Android)
+  sqflite: ^2.3.3+1
+  sqflite_common_ffi: ^2.3.3
+  # Networking & WebDAV XML parsing
+  http: ^1.2.2
+  xml: ^6.5.0
+  # Storage, file picking & utilities
+  path: ^1.9.0
+  path_provider: ^2.1.4
+  file_picker: ^8.1.2
+  shared_preferences: ^2.3.2
+  crypto: ^3.0.5
+  google_fonts: ^6.2.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
